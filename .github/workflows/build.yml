@@ -1,106 +1,74 @@
-name: Pocket Video 1.1.0 STABLE
-
+name: Pocket Video - BUILD APK
 on:
   workflow_dispatch:
   push:
     branches: [main]
-
+    paths:
+      - 'PocketVideo-source-*.zip'
+      - '.github/workflows/build.yml'
 permissions:
   contents: write
-
 concurrency:
   group: pocket-video-build
   cancel-in-progress: false
-
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: main
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
-      - name: Staly klucz podpisu
-        env:
-          POCKET_SIGNING_PASSWORD: ${{ secrets.POCKET_SIGNING_PASSWORD }}
+      - name: Odczytaj projekt
         run: |
-          test "${#POCKET_SIGNING_PASSWORD}" -ge 24
-          mkdir -p .signing
-          if [ ! -f .signing/pocket-video.p12 ]; then
-            keytool -genkeypair \
-              -keystore .signing/pocket-video.p12 \
-              -storetype PKCS12 \
-              -storepass:env POCKET_SIGNING_PASSWORD \
-              -keypass:env POCKET_SIGNING_PASSWORD \
-              -alias pocketvideo \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Pocket Video"
-            git config user.name "Pocket Video Builder"
-            git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add -f .signing/pocket-video.p12
-            git commit -m "Save encrypted signing key"
-            git push origin HEAD:main
-          fi
-          keytool -list \
-            -keystore .signing/pocket-video.p12 \
-            -storepass:env POCKET_SIGNING_PASSWORD \
-            -alias pocketvideo
-
-      - name: Rozpakuj projekt
-        run: |
-          unzip -tq PocketVideo-source-1.1.0.zip
+          set -euo pipefail
+          ZIP=$(find . -maxdepth 1 -name 'PocketVideo-source-*.zip' -type f | sort -V | tail -n 1)
+          test -n "$ZIP"
+          unzip -tq "$ZIP"
           mkdir -p project
-          unzip -o PocketVideo-source-1.1.0.zip -d project
-          sed -i "s/applicationId 'pl.pocketvideo.app'/applicationId 'pl.pocketvideo.app.v2'/" project/app/build.gradle
-          sed -i 's/android:label="Pocket Video"/android:label="Pocket Video 1.1"/' project/app/src/main/AndroidManifest.xml
-          sed -i 's/android:name=".MainActivity"/android:name="pl.pocketvideo.app.MainActivity"/' project/app/src/main/AndroidManifest.xml
-          sed -i 's/android:name=".DownloadService"/android:name="pl.pocketvideo.app.DownloadService"/' project/app/src/main/AndroidManifest.xml
-
+          unzip -oq "$ZIP" -d project
+          VERSION=$(sed -n "s/^[[:space:]]*versionName '\([^']*\)'.*/\1/p" project/app/build.gradle)
+          test -n "$VERSION"
+          test "$ZIP" = "./PocketVideo-source-$VERSION.zip"
+          grep -F "applicationId 'pl.pocketvideo.app.v2'" project/app/build.gradle
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: Sprawdz istniejacy klucz
+        env:
+          SIGN_PASSWORD: ${{ secrets.POCKET_SIGNING_PASSWORD }}
+        run: |
+          test -s .signing/pocket-video.p12
+          test -n "$SIGN_PASSWORD"
+          keytool -list -keystore .signing/pocket-video.p12 -storepass:env SIGN_PASSWORD -alias pocketvideo
       - uses: android-actions/setup-android@v4
-
       - run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
-
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
-
       - name: Kompilacja APK
         working-directory: project
         run: gradle :app:assembleDebug --stacktrace
-
-      - name: Podpisz APK
+      - name: Podpis i weryfikacja APK
         env:
-          POCKET_SIGNING_PASSWORD: ${{ secrets.POCKET_SIGNING_PASSWORD }}
+          SIGN_PASSWORD: ${{ secrets.POCKET_SIGNING_PASSWORD }}
         run: |
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign \
-            --ks .signing/pocket-video.p12 \
-            --ks-key-alias pocketvideo \
-            --ks-pass env:POCKET_SIGNING_PASSWORD \
-            --key-pass env:POCKET_SIGNING_PASSWORD \
-            --out Pocket-Video-1.1.0.apk \
-            project/app/build/outputs/apk/debug/app-debug.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs Pocket-Video-1.1.0.apk
-
+          APK="Pocket-Video-$VERSION.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks .signing/pocket-video.p12 --ks-key-alias pocketvideo --ks-pass env:SIGN_PASSWORD --key-pass env:SIGN_PASSWORD --out "$APK" project/app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name='pl.pocketvideo.app.v2'" | grep -F "versionName='$VERSION'"
+          test -s "$APK"
+          echo "APK=$APK" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v4
         with:
-          name: Pocket-Video-1.1.0-APK
-          path: Pocket-Video-1.1.0.apk
+          name: Pocket-Video-${{ env.VERSION }}-APK
+          path: ${{ env.APK }}
           if-no-files-found: error
-
       - name: Publikuj APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v1.1.0 >/dev/null 2>&1; then
-            gh release upload v1.1.0 Pocket-Video-1.1.0.apk --clobber
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            gh release upload "v$VERSION" "$APK" --clobber
           else
-            gh release create v1.1.0 Pocket-Video-1.1.0.apk --title "Pocket Video 1.1.0" --notes "Nowa wersja ze stalym podpisem"
+            gh release create "v$VERSION" "$APK" --target "$GITHUB_SHA" --title "Pocket Video $VERSION" --notes "Aktualizacja Pocket Video."
           fi
