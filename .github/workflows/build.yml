@@ -16,6 +16,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Przygotuj klucz podpisujacy z GitHub Secrets
+        env:
+          SIGNING_KEY_B64: ${{ secrets.POCKET_SIGNING_KEY_B64 }}
+        run: |
+          set -euo pipefail
+          if [ -n "${SIGNING_KEY_B64:-}" ]; then
+            install -d -m 700 .signing
+            printf '%s' "$SIGNING_KEY_B64" | base64 --decode > .signing/pocket-video.p12
+            chmod 600 .signing/pocket-video.p12
+          fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -37,6 +47,7 @@ jobs:
         env:
           SIGN_PASSWORD: ${{ secrets.POCKET_SIGNING_PASSWORD }}
         run: |
+          set -euo pipefail
           test -s .signing/pocket-video.p12
           test -n "$SIGN_PASSWORD"
           keytool -list -keystore .signing/pocket-video.p12 -storepass:env SIGN_PASSWORD -alias pocketvideo
@@ -52,6 +63,7 @@ jobs:
         env:
           SIGN_PASSWORD: ${{ secrets.POCKET_SIGNING_PASSWORD }}
         run: |
+          set -euo pipefail
           APK="Pocket-Video-$VERSION.apk"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" sign --ks .signing/pocket-video.p12 --ks-key-alias pocketvideo --ks-pass env:SIGN_PASSWORD --key-pass env:SIGN_PASSWORD --out "$APK" project/app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$APK"
@@ -67,6 +79,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           if gh release view "v$VERSION" >/dev/null 2>&1; then
             gh release upload "v$VERSION" "$APK" --clobber
           else
