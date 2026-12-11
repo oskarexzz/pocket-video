@@ -39,7 +39,7 @@ The build workflow supports these repository Actions secrets:
 - `POCKET_SIGNING_KEY_B64` — the signing keystore file encoded as Base64.
 - `POCKET_SIGNING_PASSWORD` — the keystore password.
 
-The workflow can reconstruct the keystore from `POCKET_SIGNING_KEY_B64` during a build. The current repository still contains a legacy signing file and historical release references that must be removed or migrated before changing visibility to Public. Keep this repository private until that cleanup is complete.
+The workflow can reconstruct the keystore from `POCKET_SIGNING_KEY_B64` during a build. The signing keystore is reconstructed during each build from GitHub Actions secrets and is not stored in the repository. The Git history is cleaned before publication.
 
 ## License
 
