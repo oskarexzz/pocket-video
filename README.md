@@ -32,7 +32,14 @@ The current build uses Java 17, Android SDK 36 and Gradle 8.11.1. The applicatio
 
 ## Security
 
-Signing keys, passwords, API tokens and local configuration files must not be committed to the repository. Keep signing material in GitHub Actions secrets or another secure secret store. The repository's current signing setup still needs to be moved out of Git history before the repository is made public.
+Signing keys, passwords, API tokens and local configuration files must not be committed to a public repository.
+
+The build workflow supports these repository Actions secrets:
+
+- `POCKET_SIGNING_KEY_B64` — the signing keystore file encoded as Base64.
+- `POCKET_SIGNING_PASSWORD` — the keystore password.
+
+The workflow can reconstruct the keystore from `POCKET_SIGNING_KEY_B64` during a build. The current repository still contains a legacy signing file and historical release references that must be removed or migrated before changing visibility to Public. Keep this repository private until that cleanup is complete.
 
 ## License
 
